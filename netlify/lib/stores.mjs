@@ -166,6 +166,8 @@ export function parseJsonLdProduct(html, url) {
 
 // Stores whose own search can't be called from a server: match against the product list in their sitemap
 // (product names are in the addresses), then read the price from the few matching product pages.
+// Encode a URL exactly once, whether the sitemap gave it raw (Hebrew) or already percent-encoded.
+export const safeUrl = (u) => { try { return encodeURI(decodeURI(u)); } catch { return encodeURI(u); } };
 function sitemapCatalog(origin) {
   let cache = null, cachedAt = 0;
   async function products() {
@@ -190,9 +192,13 @@ function sitemapCatalog(origin) {
     const rank = { exact: 0, close: 1, other: 2 };
     const candidates = list.map((p) => ({ p, c: compare(query, p.name) })).filter((x) => x.c)
       .sort((a, b) => rank[a.c.match] - rank[b.c.match]).slice(0, 10);
+    let firstErr = null;
     const pages = await Promise.all(candidates.map(({ p }) =>
-      get(encodeURI(p.url), { accept: "text/html", timeout: 6000 }).then((r) => r.text()).then((h) => parseJsonLdProduct(h, p.url)).catch(() => null)));
-    return pages.filter(Boolean);
+      get(safeUrl(p.url), { accept: "text/html", timeout: 6000 }).then((r) => r.text()).then((h) => parseJsonLdProduct(h, safeUrl(p.url)))
+        .catch((e) => { firstErr = firstErr || e; return null; })));
+    const found = pages.filter(Boolean);
+    if (candidates.length && !found.length && firstErr) throw firstErr;
+    return found;
   };
 }
 
